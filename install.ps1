@@ -33,9 +33,11 @@ try {
 } catch {}
 
 $HasCuda = $false
+$GpuCount = 0
 $GpuName = "none"
 $GpuSm = "none"
 $GpuVramGb = "0.0"
+$GpuTotalVramGb = "0.0"
 $VramBudgetGb = "0.0"
 $PtxInstalled = $false
 
@@ -43,10 +45,11 @@ if ($CudaMode -ne "0") {
     $nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if ($nvidiaSmi) {
         try {
-            $gpuLine = (& nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
-            if ($gpuLine) {
-                $parts = $gpuLine.Split(",") | ForEach-Object { $_.Trim() }
+            $gpuLines = @(& nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader,nounits 2>$null | Where-Object { $_.Trim() -ne "" })
+            if ($gpuLines.Count -gt 0) {
                 $HasCuda = $true
+                $GpuCount = $gpuLines.Count
+                $parts = $gpuLines[0].Split(",") | ForEach-Object { $_.Trim() }
                 $GpuName = $parts[0]
                 if ($parts.Length -ge 2 -and $parts[1]) {
                     $GpuSm = "sm_" + ($parts[1] -replace "\.", "")
@@ -55,7 +58,9 @@ if ($CudaMode -ne "0") {
                 }
                 if ($parts.Length -ge 3 -and $parts[2]) {
                     $vramGbVal = [double]$parts[2] / 1024.0
+                    $totalVramMib = ($gpuLines | ForEach-Object { [double]($_.Split(",")[2].Trim()) } | Measure-Object -Sum).Sum
                     $GpuVramGb = [math]::Round($vramGbVal, 1).ToString("0.0")
+                    $GpuTotalVramGb = [math]::Round($totalVramMib / 1024.0, 1).ToString("0.0")
                     $budget = $vramGbVal * 0.90
                     if ($vramGbVal -ge 8.0 -and ($vramGbVal - $budget) -lt 1.0) { $budget = $vramGbVal - 1.0 }
                     if ($budget -lt 1.0) { $budget = $vramGbVal * 0.80 }
@@ -66,13 +71,15 @@ if ($CudaMode -ne "0") {
     }
     if (-not $HasCuda -and $CudaMode -eq "1") {
         $HasCuda = $true
+        $GpuCount = 1
         $GpuName = "NVIDIA GPU (forced)"
         $GpuSm = "sm_75"
         $VramBudgetGb = "14.0"
     }
 }
+$GpuDesc = if ($GpuCount -gt 1) { "${GpuCount}x $GpuName" } else { $GpuName }
 
-Write-Log "Detected hardware: windows/$Arch (RAM=${RamGb} GB, GPU=${GpuName}, SM=${GpuSm}, VRAM=${GpuVramGb} GB)"
+Write-Log "Detected hardware: windows/$Arch (RAM=${RamGb} GB, GPU=${GpuDesc}, SM=${GpuSm}, VRAM=${GpuTotalVramGb} GB total / ${GpuVramGb} GB per GPU)"
 Write-Log "Selected backend: $(if ($HasCuda) { 'CUDA Hybrid' } else { 'CPU-Only' })"
 Write-Log "Target install directory: $InstallDir"
 
