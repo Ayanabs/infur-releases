@@ -61,10 +61,15 @@ if ($CudaMode -ne "0") {
                     $totalVramMib = ($gpuLines | ForEach-Object { [double]($_.Split(",")[2].Trim()) } | Measure-Object -Sum).Sum
                     $GpuVramGb = [math]::Round($vramGbVal, 1).ToString("0.0")
                     $GpuTotalVramGb = [math]::Round($totalVramMib / 1024.0, 1).ToString("0.0")
-                    $budget = $vramGbVal * 0.90
-                    if ($vramGbVal -ge 8.0 -and ($vramGbVal - $budget) -lt 1.0) { $budget = $vramGbVal - 1.0 }
-                    if ($budget -lt 1.0) { $budget = $vramGbVal * 0.80 }
-                    $VramBudgetGb = [math]::Round($budget, 1).ToString("0.0")
+                    $sumBudget = 0.0
+                    foreach ($gl in $gpuLines) {
+                        $gb = [double]($gl.Split(",")[2].Trim()) / 1024.0
+                        $b = $gb * 0.90
+                        if ($gb -ge 8.0 -and ($gb - $b) -lt 1.0) { $b = $gb - 1.0 }
+                        if ($b -lt 1.0) { $b = $gb * 0.80 }
+                        $sumBudget += [math]::Floor($b * 10.0) / 10.0
+                    }
+                    $VramBudgetGb = [math]::Round($sumBudget, 1).ToString("0.0")
                 }
             }
         } catch {}

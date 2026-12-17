@@ -110,13 +110,20 @@ detect_gpu() {
             if [ -n "$vram_mib" ]; then
                 GPU_VRAM_GB="$(awk -v m="$vram_mib" 'BEGIN { printf "%.1f", m / 1024.0 }')"
                 GPU_TOTAL_VRAM_GB="$(awk -v m="$total_vram_mib" 'BEGIN { printf "%.1f", m / 1024.0 }')"
-                VRAM_BUDGET_GB="$(awk -v m="$vram_mib" 'BEGIN {
-                    gb = m / 1024.0;
-                    b = gb * 0.90;
-                    if (gb >= 8.0 && (gb - b) < 1.0) b = gb - 1.0;
-                    if (b < 1.0) b = gb * 0.80;
-                    printf "%.1f", b;
-                }')"
+                # Sum ~90% safe VRAM headroom across all detected GPUs (e.g. 2x 15 GB T4 -> 27.0 GB)
+                VRAM_BUDGET_GB="$(printf '%s\n' "$gpu_lines" | awk -F',' '
+                    {
+                        gsub(/^[ \t]+|[ \t]+$/, "", $3);
+                        if ($3 + 0 > 0) {
+                            gb = ($3 + 0) / 1024.0;
+                            b = gb * 0.90;
+                            if (gb >= 8.0 && (gb - b) < 1.0) b = gb - 1.0;
+                            if (b < 1.0) b = gb * 0.80;
+                            sum += int(b * 10.0) / 10.0;
+                        }
+                    }
+                    END { printf "%.1f", sum }
+                ')"
             fi
             return
         fi
@@ -307,7 +314,7 @@ main() {
     log "Installation & auto-configuration complete!"
     log "  Binary: ${INSTALL_DIR}/infur"
     log "  Config: ${INFUR_CONFIG_DIR}/env"
-    log "  Mode:   ${INFUR_BACKEND} (RAM=${RAM_GB} GB, SIMD=${CPU_SIMD}, GPUs=${GPU_COUNT}, VRAM budget=${VRAM_BUDGET_GB} GB/GPU)"
+    log "  Mode:   ${INFUR_BACKEND} (RAM=${RAM_GB} GB, SIMD=${CPU_SIMD}, GPUs=${GPU_COUNT}, VRAM budget=${VRAM_BUDGET_GB} GB total)"
     printf '\n'
     log "Reload your shell (or run: . \"${INFUR_CONFIG_DIR}/env\") and try:"
     if [ "$HAS_CUDA" -eq 1 ]; then
